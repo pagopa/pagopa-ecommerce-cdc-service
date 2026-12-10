@@ -87,8 +87,6 @@ stages:
     jobs:
       - job: make_IntegrationTestEcommerceLocal
         displayName: "Integration test using ecommerce-local environment"
-        # sequential image build takes longer than the 60 minutes default job timeout
-        timeoutInMinutes: 90
         steps:
           - checkout: pagopaEcommerceLocal
 
@@ -106,50 +104,16 @@ stages:
             displayName: 'Override environment files to enable async view update'
 
           - script: |
-              echo "Resources before cleanup"
               df -h /
-              free -m
-              # remove preinstalled toolchains not needed by this job to reclaim disk space
+              # reclaim disk space on the agent before building all the images in parallel:
+              # remove unused preinstalled toolchains and the docker images shipped with the runner
               sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
               docker system prune -af --volumes
-              echo "Resources after cleanup"
               df -h /
-            displayName: 'Free disk space on agent'
+            displayName: 'Free disk space'
 
           - script: |
-              set -euo pipefail
-              # Build images one at a time instead of letting docker compose build
-              # all the Java services in parallel: the parallel build exhausts the
-              # agent disk/memory and hangs the job without any error output.
-              # pagopa-ecommerce-payment-methods-handler is listed explicitly because
-              # it is a dependency of pagopa-ecommerce-payment-methods-service.
-              for service in \
-                pagopa-ecommerce-cdc-service \
-                pagopa-ecommerce-transactions-service \
-                pagopa-ecommerce-payment-methods-handler \
-                pagopa-ecommerce-payment-methods-service \
-                pagopa-ecommerce-event-dispatcher-service \
-                pagopa-node-mock \
-                pagopa-pdv-mock \
-                pagopa-gec-mock \
-                pagopa-npg-mock \
-                pagopa-psp-mock \
-                pagopa-jwt-issuer-mock \
-                azurite-init; do
-                echo "##[group]Building $service"
-                docker compose build "$service"
-                # drop the build cache (maven/gradle stages) to keep disk usage low
-                docker builder prune -af
-                df -h /
-                echo "##[endgroup]"
-              done
-            displayName: 'eCommerce local docker compose build (sequential)'
-            timeoutInMinutes: 50
-            env:
-              GITHUB_TOKEN: $(GITHUB_RO_TOKEN)
-
-          - script: |
-              docker compose up --no-build \
+              docker compose up \
               pagopa-ecommerce-cdc-service \
               pagopa-ecommerce-transactions-service \
               pagopa-ecommerce-payment-methods-service \
@@ -167,7 +131,7 @@ stages:
               pagopa-jwt-issuer-mock \
               -d
             displayName: 'eCommerce local docker compose up'
-            timeoutInMinutes: 10
+            timeoutInMinutes: 40
             env:
               GITHUB_TOKEN: $(GITHUB_RO_TOKEN)
 
