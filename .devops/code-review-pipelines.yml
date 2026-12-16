@@ -104,6 +104,15 @@ stages:
             displayName: 'Override environment files to enable async view update'
 
           - script: |
+              df -h /
+              # reclaim disk space on the agent before building all the images in parallel:
+              # remove unused preinstalled toolchains and the docker images shipped with the runner
+              sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+              docker system prune -af --volumes
+              df -h /
+            displayName: 'Free disk space'
+
+          - script: |
               docker compose up \
               pagopa-ecommerce-cdc-service \
               pagopa-ecommerce-transactions-service \
@@ -122,8 +131,16 @@ stages:
               pagopa-jwt-issuer-mock \
               -d
             displayName: 'eCommerce local docker compose up'
+            timeoutInMinutes: 40
             env:
               GITHUB_TOKEN: $(GITHUB_RO_TOKEN)
+
+          - script: |
+              df -h /
+              free -m
+              docker compose ps
+            displayName: 'Agent resources after docker compose up'
+            condition: always()
 
           - script: |
               timeout 180 bash -c 'while [[ "$(curl -s -o /dev/null -w ''%{http_code}'' localhost:8099/actuator/health/liveness)" != "200" ]]; do sleep 5; done' || exit 1
